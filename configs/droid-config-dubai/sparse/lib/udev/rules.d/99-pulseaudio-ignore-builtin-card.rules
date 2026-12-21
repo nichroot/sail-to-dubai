@@ -1,0 +1,1 @@
+KERNEL=="card0", SUBSYSTEM=="sound", ATTR{id}=="lahainayupiksnd", ENV{PULSE_IGNORE}="1"

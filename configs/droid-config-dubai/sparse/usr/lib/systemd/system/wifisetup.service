@@ -1,0 +1,12 @@
+[Unit]
+Description=wifisetup
+After=systemd-modules-load.service droid-hal-init.service
+Before=connman.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c '[ -e /sys/kernel/icnss/wpss_boot ] && echo 1 > /sys/kernel/icnss/wpss_boot; sleep 1; [ -e /dev/wlan ] && echo ON > /dev/wlan || true'
+
+[Install]
+WantedBy=network.target

@@ -1,0 +1,11 @@
+[desktop/sailfish/silica]
+rounded_corners = [[95, 95, 95], [-95, 95, 95], [95, -95, 95], [-95, -95, 95]]
+cutouts = [[505, 0, 70, 105]]
+
+[desktop/lipstick-jolla-home/peekfilter]
+boundaryWidth=60
+boundaryHeight=60
+pressDelay=800
+
+[desktop/jolla]
+reboot_action_enabled=true

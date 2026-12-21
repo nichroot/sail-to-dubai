@@ -1,0 +1,12 @@
+[Unit]
+Description=Reload Goodix touchscreen driver with /vendor/firmware path
+After=local-fs.target systemd-modules-load.service
+Before=user@100000.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'if [ -d /vendor/firmware ] && grep -q "Build ID: 0000" /sys/class/touchscreen/primary/ic_ver 2>/dev/null; then rmmod goodix_brl_mmi 2>/dev/null || true; echo -n /vendor/firmware > /sys/module/firmware_class/parameters/path; modprobe goodix_brl_mmi; sleep 2; echo -n /vendor/firmware_mnt/image > /sys/module/firmware_class/parameters/path; fi'
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,1 @@
+SUBSYSTEM=="typec", KERNEL=="port0-partner", ACTION=="add", RUN+="/bin/sh -c '/usr/libexec/dubai-usb-hotplug.sh >/dev/null 2>&1 &'"

@@ -1,0 +1,85 @@
+service netd netd_HYBRIS_DISABLED
+
+service installd installd_HYBRIS_DISABLED
+
+service cameraserver cameraserver_HYBRIS_DISABLED
+
+service audioserver audioserver_HYBRIS_DISABLED
+
+service update_engine update_engine_HYBRIS_DISABLED
+
+service vendor.audio-hal /vendor/bin/hw/android.hardware.audio.service_HYBRIS_DISABLED
+    override
+
+service lmkd /system/bin/lmkd_HYBRIS_DISABLED
+
+service vold /system/bin/vold_HYBRIS_DISABLED
+
+service wificond /system/bin/wificond_HYBRIS_DISABLED
+
+service storaged /system/bin/storaged_HYBRIS_DISABLED
+
+service surfaceflinger surfaceflinger_HYBRIS_DISABLED
+
+service bootanim /system/bin/bootanimation_HYBRIS_DISABLED
+
+service vendor.usb-hal-1-3 /vendor/bin/hw/android.hardware.usb@1.3-service_HYBRIS_DISABLED
+
+service vendor.vibrator-1-0 /vendor/bin/hw/android.hardware.vibrator@1.0-service_HYBRIS_DISABLED
+
+service update_verifier_nonencrypted /system/bin/update_verifier_HYBRIS_DISABLED nonencrypted
+
+service update_verifier /system/bin/update_verifier_HYBRIS_DISABLED ${vold.decrypt}
+
+service gpu /system/bin/gpuservice_HYBRIS_DISABLED
+
+service time_daemon /vendor/bin/time_daemon_HYBRIS_DISABLED
+    override
+
+service mediaextractor /system/bin/mediaextractor_HYBRIS_DISABLED
+    override
+
+service mediametrics /system/bin/mediametrics_HYBRIS_DISABLED
+
+service bpfloader /system/bin/netbpfload_HYBRIS_DISABLED
+
+service vendor.dataqti /system/vendor/bin/qti_HYBRIS_DISABLED
+
+service vendor.usb-hal /vendor/bin/hw/android.hardware.usb-service.qti_HYBRIS_DISABLED
+
+service vendor.usbgadget-hal /vendor/bin/hw/android.hardware.usb.gadget-service.qti_HYBRIS_DISABLED
+
+service system_suspend /system/bin/hw/android.system.suspend@1.0-service_HYBRIS_DISABLED
+    override
+
+service gnss_service /vendor/bin/hw/android.hardware.gnss@2.1-service-qti_HYBRIS_DISABLED
+    override
+
+service vendor.bluetooth-1-0-qti /vendor/bin/hw/android.hardware.bluetooth@1.0-service-qti_HYBRIS_DISABLED
+    override
+
+service loc_launcher /system/vendor/bin/loc_launcher_HYBRIS_DISABLED
+    override
+
+service vendor.drm-widevine-hal-1-3 /vendor/bin/hw/android.hardware.drm@1.3-service.widevine_HYBRIS_DISABLED
+    override
+
+service ets_hal /vendor/bin/hw/android.hardware.biometrics.fingerprint@2.1-service-ets_HYBRIS_DISABLED
+    override
+
+service wfdhdcphalservice /vendor/bin/wfdhdcphalservice_HYBRIS_DISABLED
+    override
+
+service vendor.ipacm /system/vendor/bin/ipacm_HYBRIS_DISABLED
+    override
+
+service wifidisplayhalservice /vendor/bin/wifidisplayhalservice_HYBRIS_DISABLED
+    override
+
+service vendor.servicetracker-1-2 /vendor/bin/hw/vendor.qti.hardware.servicetracker@1.2-service_HYBRIS_DISABLED
+    override
+
+service wfdvndservice /vendor/bin/wfdvndservice_HYBRIS_DISABLED
+    override
+
+service usbd /system/bin/usbd_HYBRIS_DISABLED

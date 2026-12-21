@@ -1,0 +1,13 @@
+[Unit]
+Description=Motorola Edge 30 PM7250B vibrator driver
+After=droid-hal-init.service
+Requires=droid-hal-init.service
+ConditionPathExists=/sys/bus/platform/devices/c440000.qcom,spmi:qcom,pm7250b@3:qcom,vibrator@5300
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/dubai-load-vibrator-driver
+
+[Install]
+WantedBy=multi-user.target

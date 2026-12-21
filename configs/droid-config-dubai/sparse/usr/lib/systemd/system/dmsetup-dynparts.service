@@ -1,0 +1,13 @@
+[Unit]
+Description=Map Android dynamic partitions from super
+DefaultDependencies=no
+Before=local-fs-pre.target vendor.mount
+After=systemd-udevd.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c '/usr/sbin/dmsetup create --concise "$(/usr/bin/parse-android-dynparts /dev/sde26)"'
+
+[Install]
+WantedBy=local-fs-pre.target

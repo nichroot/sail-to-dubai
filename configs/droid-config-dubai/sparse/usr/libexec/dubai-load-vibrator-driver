@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+
+if grep -q '^leds_qpnp_vibrator_ldo ' /proc/modules; then
+    exit 0
+fi
+
+exec /sbin/insmod /usr/lib/modules/5.4.302-moto-g4e6e8fdd44cc/updates/leds-qpnp-vibrator-ldo.ko

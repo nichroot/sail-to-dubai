@@ -1,0 +1,49 @@
+FROM docker.io/library/ubuntu:22.04
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    bc \
+    bison \
+    build-essential \
+    ca-certificates \
+    cpio \
+    curl \
+    flex \
+    g++-multilib \
+    gcc-multilib \
+    git \
+    git-lfs \
+    gnupg \
+    gperf \
+    imagemagick \
+    kmod \
+    lib32ncurses5-dev \
+    lib32readline-dev \
+    lib32z1-dev \
+    libelf-dev \
+    liblz4-tool \
+    libncurses5 \
+    libncurses5-dev \
+    libsdl1.2-dev \
+    libssl-dev \
+    libxml2 \
+    libxml2-utils \
+    lzop \
+    openjdk-17-jdk \
+    pngcrush \
+    python3 \
+    python-is-python3 \
+    rsync \
+    schedtool \
+    squashfs-tools \
+    unzip \
+    xsltproc \
+    zip \
+    zlib1g-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN git config --global user.name "Mohammed Nishal" \
+    && git config --global user.email "120258414+nichroot@users.noreply.github.com"
+
+WORKDIR /home/nichroot/sail-to-dubai/android
