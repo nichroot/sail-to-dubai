@@ -4,6 +4,8 @@
 
 If you're working on `dubai` or a similar Qualcomm `sm7325` / Android 14 hybris port, see [`PORTING_LOG.md`](PORTING_LOG.md) for every rabbit hole we hit and the exact root causes/fixes we found so far. Help or tips on **Jio VoLTE/IMS (`rjio_ind.mbn` via QMI `PDC` + `imsdaemon` `QmiImsaClient -2`)** are very welcome!
 
+*Note: Currently developed on a damaged display (visible lines / occasional mouse testing) until a screen replacement.*
+
 ## Device & Base Info
 - **Device:** Motorola Edge 30 (`dubai` / `dubai_g`, `sm7325`, A/B dynamic partitions, active slot `_a`)
 - **Stock base:** Android 14 (`MBM-3.0-dubai_g-68ad1f84891-250428-U1RDS34.80-40-5-6-ba4fd`)
