@@ -1,6 +1,8 @@
 # Sailfish OS 5.1.0.11 (`Pispala`) Port — Motorola Edge 30 (`dubai`)
 
-> **Private WIP Progress Repository** — tracks configs, helper scripts, milestones, struggles, root causes, and open roadblocks while porting Sailfish OS `5.1.0.11` (`aarch64`) to the Motorola Edge 30 (`dubai` / `dubai_g`, Snapdragon 778G+ `sm7325`). Will be cleaned up and published once the port is complete.
+> **Public WIP Progress Repository** — openly tracks configs, helper scripts, milestones, struggles, root causes, and open roadblocks while porting Sailfish OS `5.1.0.11` (`aarch64`) to the Motorola Edge 30 (`dubai` / `dubai_g`, Snapdragon 778G+ `sm7325`).
+
+If you're working on `dubai` or a similar Qualcomm `sm7325` / Android 14 hybris port, see [`PORTING_LOG.md`](PORTING_LOG.md) for every rabbit hole we hit and the exact root causes/fixes we found so far. Help or tips on **Jio VoLTE/IMS (`rjio_ind.mbn` via QMI `PDC` + `imsdaemon` `QmiImsaClient -2`)** are very welcome!
 
 ## Device & Base Info
 - **Device:** Motorola Edge 30 (`dubai` / `dubai_g`, `sm7325`, A/B dynamic partitions, active slot `_a`)
