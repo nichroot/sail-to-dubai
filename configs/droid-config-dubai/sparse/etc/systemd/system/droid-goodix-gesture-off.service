@@ -1,0 +1,12 @@
+[Unit]
+Description=Disable Goodix gesture wakelock loop for deep sleep
+After=droid-touch-fw.service local-fs.target systemd-modules-load.service
+Before=user@100000.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'G=/sys/devices/platform/goodix_ts.0/gesture; if [ -w "$G/enable" ] && [ "$(cat $G/enable 2>/dev/null)" != "0" ]; then echo 0 > "$G/enable"; fi'
+
+[Install]
+WantedBy=multi-user.target

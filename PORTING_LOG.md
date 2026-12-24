@@ -83,9 +83,189 @@ Detailed chronological notes for Sailfish OS `5.1.0.11` (`aarch64`) on Motorola 
   - `imsdaemon` logs (captured via `logdw_tap`):
     - `QmiImsaClient :qmi_client_init error. ErrCode : -2`
     - `RcsConfigManager : Received DCM SERVICE_ENABLE_STATUS event with mask value 0`
-- **Next Steps (after quota reset):**
-  1. Fix QMI `PDC` `LOAD_CONFIG` request format (or trigger `mot_mbn` / `qcril_qmi_pdc`) to load & activate `/vendor/fsg/rjio_ind.mbn`.
-  2. Investigate why `imsdaemon`'s `QmiImsaClient` gets `qmi_client_init` error `-2`.
-  3. Confirm `IpMultimediaSystem` reaches `Registered: true`, `VoiceCapable: true`, `SmsCapable: true`, then test calls & SMS on Jio 4G.
-  4. Re-check `connman` / `netmgrd` stability on `rmnet_data*` reconnects if needed.
-  5. Fix onscreen keyboard, camera lag/stutter, and eventually Bluetooth & NFC.
+  - **Resolved in modem (2026-12-24 12:35 IST):**
+    - Earlier `pdc_load` probe used wrong message IDs (`0x0020` is `RESET`, `0x0021` is `INDICATION_REGISTER`).
+    - Exact `libqmi` `qmi-service-pdc.json` IDs (`PDC` service `0x24`): `0x22` Get Selected, `0x23` Set Selected, `0x24` List Configs, `0x26` Load Config, `0x27` Activate Config (and indication result is `TLV 0x01`, `uint16`).
+    - Built custom static/dynamic aarch64 `pdc_tool` (using Sailfish SDK sysroot + `clang-r498229b`, `AF_QIPCRTR`, `QRTR_TYPE_NEW_LOOKUP=10`).
+    - Confirmed `LIST(type=1)` had `25` SW configs with **none selected** (`SELECTED(type=1)` empty) and no `RJIO_IND` (`dd2c0c121e818b4623fdb790f0df6a767468e4b8`).
+    - Ran `load /vendor/fsg/rjio_ind.mbn dd2c0c121e818b4623fdb790f0df6a767468e4b8` (`74,736 / 74,736` bytes -> `LOAD COMPLETE!`), `select` (`err=0x0000`), and `activate` (`err=0x0000`).
+    - **Verified on Infinity X 4.2 (slot `_b`) immediately after reboot:**
+      - `gsm.network.type: NR_SA,Unknown` (**Jio True5G Band n78 unlocked!**)
+      - `mOperatorAlphaLong: Jio True5G`
+      - `getRilVoiceRadioTechnology: 20(NR_SA)`, `getRilDataRadioTechnology: 20(NR_SA)`
+      - `availableServices: [VOICE,SMS,VIDEO]`, `mDataConnectionState: 2`.
+
+## 9. Sleep Battery Drain (`goodix_gesture_wakelock` Loop) & Touch Resume Firmware Fix
+- **Symptoms:** Severe battery drain with screen off; `/sys/power/suspend_stats` stayed at `success: 0`, `fail: 0` (MCE `get_suspend_stats` showed `0` ms suspended).
+- **Diagnostics:**
+  - Healthy / ruled out: `lpm_levels.sleep_disabled=1` is in `/proc/cmdline` but runtime `/sys/module/lpm_levels/parameters/sleep_disabled` is already `N`; CPU governors are `schedutil` at min freq; `cpuidle` `C0`/`C1`/`C2` enabled; RPMh `master_stats` shows `APSS`, `MPSS`, `WPSS`, `ADSP`, `ADSP_ISLAND`, and `CDSP` all entering sleep; `panel0-backlight` goes to `bri=0/3514 bl_power=4`.
+  - Noted: `/sys/power/mem_sleep` defaults to `[s2idle] deep` (not yet switched to `deep` persistently pending unplugged test).
+  - **Root Cause:** `goodix_brl_mmi` (`goodix_ts_gesture_fod.c`) enables all gesture wakeups by default on probe (`goodix_gesture_enable(1)`, `/sys/devices/platform/goodix_ts.0/gesture/enable = 1`, `fod_en`/`double_en`/`single_en = enable`) even though Sailfish reports `double_tap_enabled=0` and `udfps_enabled=0`.
+    - With the screen off, `dmesg` flooded every ~0.7 s with `[GTP-ERR][brl_send_cmd:416] failed get valid cmd ack`, `[GTP-ERR][brl_gesture:274] failed send gesture cmd`, and `[GTP-ERR][gsx_gesture_ist:393] failed get gesture data` (`725+` errors in one session).
+    - `goodix_gesture_wakelock` (`/sys/class/wakeup/wakeup37`) stayed continuously held (`690,763 ms` / ~11.5 min straight), completely blocking sleep.
+- **Fix Applied & Persisted:**
+  - Writing `0` to `/sys/devices/platform/goodix_ts.0/gesture/enable` immediately stopped `GTP-ERR` spam (froze at `725`) and released `goodix_gesture_wakelock` (`active_time_ms` dropped from `690763` -> `0`).
+  - Added and enabled `configs/droid-config-dubai/sparse/etc/systemd/system/droid-goodix-gesture-off.service` (`After=droid-touch-fw.service`, `Before=user@100000.service`).
+  - **Driver Gotcha:** Do **not** write to `fod_en`/`double_en`/`single_en` after `enable=0` — `gsx_fod_type_store` returns `0` bytes when unregistered, causing `sh` (`echo`) to spin in an infinite retry loop burning CPU. Only write `0` to `gesture/enable` when not already `0`.
+- **Touchscreen Resume Side-Effect & Fix:**
+  - With `gesture/enable=0`, screen blanking now properly powers off the touch IC (`goodix_ts_power_off`).
+  - On wake, `goodix_brl_mmi` tries to reload firmware using `firmware_class.path` (which `droid-touch-fw.service` had restored to `/vendor/firmware_mnt/image`), leaving `ic_ver` at `Build ID: 0000`, `Config ID: 00000000`, `drv_irq: 0` (dead touch).
+  - **Fix:** Symlinked the 4 Goodix `.bin` firmware files from `/vendor/firmware/` into `/lib/firmware/` (`csot_goodix_cfg_group.bin`, `goodix-csot-gt9916S-2202250f-62187be9-dubai.bin`, `tianma_goodix_cfg_group.bin`, `goodix-tianma-gt9916S-2202250f-62187c3e-dubai.bin`) so the kernel always finds them even with `firmware_class.path=/vendor/firmware_mnt/image`.
+  - Reloaded `goodix_brl_mmi` -> `Build ID: 62187be9`, `Config ID: 2202250f`, `drv_irq: 1`, `poweron: 1`, `gesture/enable: 0`.
+- **12-Minute Unplugged Sleep Test Results (2026-12-24 07:05–07:17 IST):**
+  - Battery: **`25%` (`3.798 V`) -> `25%` (`3.794 V`)** — **0% drop (4 mV)** over ~12 minutes unplugged.
+  - `goodix_gesture_wakelock`: **0 new activations** (`active_count` stayed frozen at `2`, `total_time_ms` frozen at `696,739 ms`).
+  - `GTP-ERR` breakdown: the `8,404` `gsx_fod_type_store` entries were leftover from the earlier one-time spin-loop PID before killing it; **0 new `brl_gesture` / `gsx_gesture_ist` errors**.
+  - Touchscreen after wake: **Healthy** (`Build ID: 62187be9`, `Config ID: 2202250f`, `drv_irq: 1`, `poweron: 1`, `gesture/enable: 0`).
+  - **Remaining follow-up for full suspend:**
+    - `/sys/power/soc_sleep/stats` proves the SoC **is** entering hardware sleep while unplugged (`aosd: 250 s / 9011`, `cxsd: 261 s / 6284`, `ddr: 265 s / 6294`, `Client Votes: 0x0`) and stops sleeping the moment USB is plugged in (counts stayed frozen while plugged in).
+    - `/sys/power/suspend_stats/success` is still `0` (`fail: 0`, MCE `get_suspend_stats` = `0 ms`), and `/sys/power/mem_sleep` is still `[s2idle] deep`.
+    - Notably, this kernel exposes **no `/sys/power/autosleep`** (only `state`, `mem_sleep`, `wake_lock`, `wake_unlock`, `wakeup_count`), and `mce`'s `autosuspend_policy` is already `1`. `mce_mux` appears in `/sys/power/wake_lock` intermittently. Optional future test: check whether Sailfish/hybris `mce` supports `mem` suspend without `autosleep` (and test `mem_sleep=deep` safely).
+
+## 10. Live Rootfs Backup & Slot `_b` Dualboot Feasibility Check
+- **Live Backup Completed:** Streamed `/data/.stowaways/sailfishos` (~2.3 GB live, runtime mounts excluded) via `tar | gzip -1 | base64` over telnet to `backups/sailfishos-dubai-backup-2026-12-24.tar.gz` (**907.7 MB**).
+  - Verified with `gzip -t` (exit `0`), zero leftover bytes, zero `tar` errors.
+  - SHA-256: `34c4d02b709226563ff2b5c04002391ba1c43d7c12bc5f0e03fb2e53aba4f01a`.
+  - Existing partition backups also present in `backups/`: `boot_a.img`, `vendor_boot_a.img`, `dtbo_a.img`, `vbmeta_a.img`, `vbmeta_system_a.img`, `modemst1.img`, `modemst2.img`, `persist.img`.
+- **Slot `_b` Dualboot Check:**
+  - Physical A/B partitions exist (`boot_b`, `vendor_boot_b`, `dtbo_b`, `vbmeta_b`, `vbmeta_system_b`, `modem_b`, `dsp_b`, `bluetooth_b`). `boot_b` and `vendor_boot_b` headers appear empty/blank.
+  - `super` (`/dev/sde26`) is `8,512 MB` total. Slot `_a` + leftover `*-cow` snapshots (`product_a-cow` ~1919 MB, `system_a-cow` ~863 MB) consume `~7,114 MB`, leaving only `~1.4 GB` free (`~4.18 GB` even after removing COW snapshots).
+  - `userdata` (`/dev/sde27`) is shared across slots and holds Sailfish in `/data/.stowaways/sailfishos`.
+  - **PixelOS 17 XDA Check (`dsashwin`, thread `4780418`):** Confirmed clean flash requires **Format Data** and encryption is enabled by default (wiping Sailfish on shared `userdata`). Also confirmed **Google Wallet contactless payments do not work**, with no confirmation for Indian UPI/banking apps.
+  - **Constraint:** Bootloader must remain **unlocked** (relocking breaks Sailfish AVB verification).
+- **USB Charging Note:** Laptop USB (`SDP` / `USB_C`) supplies `5.04 V` with `curr=0` (phone still discharges slowly); use a wall charger for charging.
+
+## 11. Dualboot Experiment (`sde27` Split / `sde28`) & Motorola ABL GPT Finding
+- **Discovery (Major Win):** Sailfish on `dubai` does **not** use `super` (`/dev/sde26`) at all (`droid-mount-dynparts.sh` exits `0`; Android 14 `system`/`vendor` are bind-mounted from `/usr/libexec/droid-hybris/`). `hybris-boot.img` ramdisk selects the data partition on a single line (`DATA_PARTITION=/dev/sde27`).
+- **Project Infinity X 4.2 (Android 17) Verified:** Downloaded to `/home/nichroot/edge30/` (`Project_Infinity-X-4.2-dubai-10.11.2026-GAPPS-OFFICIAL.zip`, MD5 exact match `3c64ee6e4b02f3324003efd360bc5a91`, `post-build=motorola/dubai_g/dubai:14/U1RDS34.80-40-5-6/ba4fd-68ef4`). Includes built-in PIF / TrickyStore / keybox spoofing.
+- **Prepared Artifacts (on laptop):**
+  - `backups/sailfishos-data-extra-2026-12-24.tar.gz` (49.1 KB, `/data` outside `.stowaways`, `gzip -t` OK).
+  - `backups/gpt/sde_primary_1mb.bin` & `sde_backup_1mb.bin` (original GPT backups).
+  - `images/hybris-boot-sde28.img` (patched `DATA_PARTITION=/dev/sde28`, round-trip verified).
+  - `images/hybris-boot-rescue.img` (RAM-only debug shell, `ALWAYSDEBUG=1`, `DATA_PARTITION=/dev/none`).
+  - `images/sailfish-sde28.simg` (2.1 GB sparse ext4 image built via `mkfs.ext4 -d combined.tar`, `e2fsck -fn` clean — **doubles as a 25-second full Sailfish restore image via `fastboot flash userdata`!**).
+- **Hard Blocker Found (Motorola ABL GPT Check — 100% Proven):**
+  - Original `/dev/sde` GPT header has **`num_pe = 27`** (exact room for 27 partitions).
+  - Test 1 (`num_pe = 32`, added `sde28` `sailfish`, 57.52 GiB): succeeded inside Linux, **rejected by ABL** (`slot-count: 1`, `Invalid partition name` for all partitions).
+  - Test 2 (**`num_pe = 27` exact**, only shrank `sde27` `last_lba` to `170.00 GiB` leaving a `57.52 GiB` unpartitioned tail, all CRC32s valid): succeeded inside Linux, **still rejected by ABL** (`slot-count: 1`, empty `partition-size` for all partitions).
+  - **Conclusion:** Motorola `dubai`'s `ABL` (`MBM-3.0`) strictly rejects **any** modification to `/dev/sde`'s GPT table (not just `num_pe > 27`).
+- **Clean Recovery (100% Restored):**
+  - Extracted **only** `gpt.bin` (`211,712` bytes, MD5 exact match `bc10ae52e292286468a18d4bfac05c10`) + `flashfile.xml` from `TELEU` `XT2203-1_DUBAI_RETGB_14_U1RDS34.80-40-5-6` on `mirrors-obs-1.lolinet.com` using HTTP Range requests (no 4 GB download).
+  - Flashed `fastboot flash partition backups/gpt/stock_teleu/gpt.bin` (`0.303s`) -> `slot-count: 2` and all partitions (`boot_a`, `userdata`, etc.) restored immediately.
+  - Rebooted cleanly back into untouched Sailfish OS on `192.168.2.15:2323`.
+- **Takeaway for Dualboot on `dubai`:** Custom `sde` GPT edits of any kind are blocked by Motorola's ABL.
+
+## 12. Breakthrough: True Zero-GPT-Edit Dualboot (`f2fs` FBE + Loop Image)
+- **Key Insight:**
+  - Sailfish's kernel already has `CONFIG_F2FS_FS=y`, `CONFIG_EXT4_FS=y`, `CONFIG_BLK_DEV_LOOP=y`, and `CONFIG_FS_ENCRYPTION=y`.
+  - Infinity X 4.2 uses two separate encryption layers on `/dev/sde27`: `fileencryption=...` (FBE) and `metadata_encryption=aes-256-xts:wrappedkey_v0` (dm-default-key).
+  - Removing **only** `metadata_encryption=...` (and `keydirectory=...`) in `vendor_boot_b` (`first_stage_ramdisk/fstab.qcom`, exact offset `24` for `vendor_ramdisk_size`) and `vendor_b` (`/etc/fstab.qcom`, exact 34-byte `security.selinux` preserved, `e2fsck -fn` clean) keeps **full Android 17 FBE `fileencryption` ON** while leaving the underlying `f2fs` filesystem mountable in plain Linux!
+- **Slot Layout (100% stock `gpt.bin`, `num_pe = 27`):**
+  - **Slot `_b`:** Project Infinity X 4.2 (Android 17) — owns `super` (`super_b.simg`, `5.1 GB` built via `lpmake`: `system_b`, `system_ext_b`, `product_b`, patched `vendor_b`), `boot_b`, patched `vendor_boot_b`, `dtbo_b`, `vbmeta_b`, `vbmeta_system_b`, `modem_b`, `dsp_b`, `bluetooth_b`, `fsg_b`.
+  - **Slot `_a`:** Sailfish OS `5.1.0.11` — `boot_a` (`hybris-boot-loop.img`) mounts `/dev/sde27` (`f2fs`) -> loop-mounts `/ud/.sailfish/sailfishos.img` (`4.0 GB` ext4, SHA-256 `a8ca343db14498f47f6a775a4956c3ad995a2fe96a582c04d07c846b03816ac9`).
+  - **Untouched:** `gpt.bin`, `abl`, `xbl`, `tz`, `persist`, `modemst1`, `modemst2`, `fsc`, and Sailfish's `_a` vendor/modem/dsp/bt/fsg partitions.
+- **FULLY VERIFIED WORKING DUALBOOT (2026-12-24 10:58 IST):**
+  - **Slot `_a` (Sailfish OS `5.1.0.11`):** Clean reboot auto-booted straight out of `/ud/.sailfish/sailfishos.img` (`/dev/loop0`). Re-applied `/lib/firmware/` Goodix symlinks and `droid-goodix-gesture-off.service` (`enabled / active`, `drv_irq=1`, `gesture=0`, touch confirmed working by user). Expanded online (`fallocate -l 24G` + `losetup -c /dev/loop0` + `resize2fs /dev/loop0`) -> **`23.5G` total, `2.1G` used, `21.4G` free** (`9%`).
+  - **Slot `_b` (Project Infinity X 4.2 / Android 17):** Booted cleanly through **Welcome screen -> full setup -> Home Screen** on `super_b.simg` + patched `vendor_boot_b`/`vendor_b` (`metadata_encryption` removed, **full FBE `fileencryption` ON**)! After activating `RJIO_IND` via QMI `PDC`, Infinity X 4.2 immediately connected to **`Jio True5G` (`NR_SA`, Band n78, `VOICE,SMS,VIDEO`)** with working calls & SMS.
+  - **Root on Slot `_b`:** Patched `boot_b` with `Magisk v31.1` (note: `ZygiskNext v1.5.3` caused a 32-bit `zygote` `mmap` OOM bootloop on Android 17 — removed via `overlay.d/00-disable-zn.rc`, replaced with Magisk's built-in `zygisk=1` + `PlayIntegrityFork v19` + `TrickyStore v1.4.1`, `teeBroken=true`, `security_patch.txt = all=2026-12-05`).
+  - **Next Optional Improvements:**
+    1. Test live Jio voice calls & SMS on Sailfish OS (`slot _a`).
+    2. Fix onscreen keyboard, camera lag/stutter, and eventually Bluetooth & NFC on Sailfish.
+
+## 14. Jio True5G NR + VoLTE Calls + SMS FULLY WORKING on Sailfish OS (2026-12-24 20:14 IST)
+- **Step 1 — MBN Activation:** Loaded/selected/activated `/vendor/fsg/rjio_ind.mbn` via custom QMI `PDC` `pdc_tool`. Sailfish `/ril_0` immediately registered on **`Jio (Jio True5G)` (`Technology: "nr"`)** with `IpMultimediaSystem`: `Registered: true`, `VoiceCapable: true`, `SmsCapable: true`.
+- **Step 2 — Root cause of dropped calls & missing SMS:**
+  - `dubai` runs `vendor.qti.hardware.radio.ims@1.7` (HIDL) with Motorola's **+2 transaction code shift** (same quirk as Moto G52 `rhode`):
+    - `callStateChanged_1_2` was arriving on code **`26`** (instead of `24`), so the older `ofono-binder-plugin-ext-qti` (`71b9d41`, `2026-11-12`) logged `imsradio0 > 26 ???` + `failed to parse incoming SMS data`!
+    - `onIncomingImsSms` was arriving on code **`28`** (instead of `26`), logging `imsradio0 > 28 ???` and dropping SMS!
+    - `onRingbackTone` (code `3`) logged `failed to parse ringback tone data`.
+- **Step 3 — Fix:**
+  - Cross-compiled latest `ubports/ofono-binder-plugin-ext-qti` (`main` commit `2f4b25f`, includes `2622c68` config overrides + `64dacba` call/DTMF/conf fixes) directly using `clang-r498229b` + Jolla's `-devel` RPMs (`118 KB`, SHA-256 `55e6453df94e35905bb1df44296a963f359a986c3d20866eba4330356c9c2d1d`). No `sudo` or `sb2` needed.
+  - Backed up original plugin to `/usr/lib64/ofono/plugins/qtibinderpluginext.so.orig`.
+  - Installed Motorola `+2` `[qti]` overrides to `/etc/ofono/binder.d/qti.conf` (saved at `configs/droid-config-dubai/sparse/etc/ofono/binder.d/qti.conf`).
+  - Restarted `ofono`: all 13 overrides applied cleanly, `QtiRadioRegInfo state:0 radiotech:15`, `ims_state=3`.
+- **Verified by user:** **Outgoing calls, incoming calls, and SMS all work on Jio True5G NR!**
+- **Remaining — `jionet` mobile data drop (exact smoking gun captured 2026-12-24 20:27 IST):**
+  - `setupDataCall` succeeds with a valid Jio IPv6 address, DNS, and gateway, then `qcrilNrd` immediately sends an empty `dataCallListChanged` (`type=-1, ifname=, address=`) followed by `status=65535` (`active=0`), triggering an infinite retry loop:
+    ```text
+    binder_data_call_new_1_5() [status=0,cid=0,active=2,type=1,ifname=rmnet_data1,mtu=0,address=2409:40f3:...,dns=2405:200:800::11,gateways=fe80::...]
+    binder_data_call_list_1_5() num=1 -> [status=0,cid=0,active=2,type=-1,ifname=,mtu=0,address=,dns=,gateways=,pcscf=]
+    GPRS context: No IP address
+    binder_data_call_list_1_5() num=1 -> [status=65535,retry=-1,cid=0,active=0,type=-1,ifname=,mtu=0,address=,dns=,gateways=,pcscf=]
+    ```
+  - **Ruled out:** `connman` (still drops with `connman` stopped), `useDataProfiles=true/false`, `allowDataReq=on/off`, `defaultDataProfileId=0`, `mmsDataProfileId=0` (tested in `/etc/ofono/binder.d/dubai.conf`, not just `ril_subscription.conf`), `radioInterface=1.4` vs `1.5`, and `nr` vs `lte` (happens identically on both).
+  - **Confirmed data path itself works:** `curl -sI https://jolla.com` returned **`HTTP/2 200`** (and `ping6 2405:200:800::11` hit `37.646 ms`) during the window before `qcrilNrd` tears down `cid=0` (`try 1` OK, `try 2–5` dropped).
+  - **Logging breakthrough (`scripts/logdw_listen.c`):** Android `logd` is absent from the hybris container (`/dev/socket/log*` does not exist), so we built a tiny `SOCK_DGRAM` listener at `/dev/socket/logdw` (`9.7 KB` aarch64 binary) that captures live `qcrilNrd` + `imsd` logs directly!
+  - **Exact `qcrilNrd` teardown sequence captured via `logdw_listen` (2026-12-24 20:45 IST):**
+    ```text
+    mot_netmgr_client_event_cb: link=2 event=1   (UP)
+    SetupDataCallRadioResponse_1_5: cid=0{0,-1,2,IPV6,rmnet_data2,2409:40f3:.../64,dns=2405:200:800::11,gw=fe80::...,mtu=1400,0,1400}
+    mot_netmgr_client_event_cb: link=2 event=16  (RECONFIGURED: mtu 1400 -> 1372/1280)
+    mot_netmgr_client_event_cb: link=2 event=2   (DOWN!)
+    RadioDataCallListChangeInd_1_5: cid=0{0,-1,2,IPV6,rmnet_data2,2409:40f3:.../64,...,mtu=1372,0,1280}
+    CallStateMachine.cpp: setCurrentState = DisconnectedState
+    RadioDataCallListChangeInd_1_5: cid=0{65535,-1,0,,,,{},,,,0,0,0}
+    ```
+  - **Ruled out:** `connman`, `useDataProfiles=true/false`, `allowDataReq=on/off`, `defaultDataProfileId=0`, `mmsDataProfileId=0`, `radioInterface=1.4` vs `1.5`, `nr` vs `lte`, `accept_ra=0`, and patching `ofono-binder-plugin` `1.1.25` to send `dp->profileId = RADIO_DATA_PROFILE_DEFAULT (0)` (still triggered `event=16` → `event=2`; original `binderplugin.so` restored).
+  - **Confirmed `tayga`/CLAT works:** Saw `tayga --config /run/connman/tayga.conf` start and bring up `clat` (`192.0.0.1/29`) while `jionet` stayed up briefly.
+  - **Key contrast:** IMS (`rmnet_data5`/`rmnet_data6`, managed by `imsd` / `ImsDsiNetCtrlClient`) stays UP cleanly without flapping; only `jionet` (`cid=0`, started by `ofono-binder-plugin`) triggers `event=16` (`mtu 1400 -> 1372/1280`) → `event=2` (`DOWN`) → `DisconnectedState`.
+  - **Config restored:** `/etc/ofono/binder.d/dubai.conf` (`radioInterface=1.5`, `useNetworkScan=true`), original `binderplugin.so` restored, `ofono` `active`.
+  - **Android 17 (Infinity X 4.2, slot `_b`) comparison (2026-12-24 21:11 IST):**
+    - On Android, `jionet` (`cid=0`) negotiates `type=IPV4V6`, `rmnet_data2`, `addresses=[192.0.0.2/27, 2409:40f3:.../64]`, `dns=[192.0.0.1, 2405:200:800::11]`, `gateways=[192.0.0.1, fe80::...]`, `mtuV4=1372, mtuV6=1400` (`192.0.0.2/27` is RFC 7335 IPv4-over-IPv6).
+    - Android also runs `dpmd` (`init.svc.dpmd=running`), `persist.vendor.data.mode=concurrent`, and `ro.vendor.use_data_netmgrd=true` — none of which are present/set on Sailfish (`dpmd` binary not in hybris image).
+    - Testing `Protocol=dual` on Sailfish still returned `type=IPV6, mtu=1372,0,1280` and hit the same `event=16` → `event=2` (`DOWN`) teardown loop.
+  - **Fixed `droid-touch-fw.service` boot race (2026-12-24 21:20 IST):** Old unit finished in 0 ms before `/vendor/firmware` and `/sys/class/touchscreen/primary/ic_ver` appeared (leaving touch at `Build ID: 0000` on reboot). Added `/usr/local/sbin/droid-touch-fw.sh` (waits up to 30s for both paths, reloads `goodix_brl_mmi`, and sets `gesture/enable=0`) + `After=droid-hal-init.service`. Mirrored to `configs/droid-config-dubai/sparse/`.
+  - **Checked `rmnet` modules & props (2026-12-24 21:32 IST):** All 4 (`rmnet_ctl`, `rmnet_core`, `rmnet_offload`, `rmnet_shs`) are loaded. Tested `persist.vendor.data.mode=concurrent` across reboot + `ofono` restart — still hits `Clearing active context` (`event=16` → `event=2` `DOWN`). `dpmd` binary is not present in the hybris image.
+  - **Cleaned up `droid-touch-fw.service`:** Removed `Before=user@100000.service` after reboot check (`ic_ver` still reloaded to `62187be9`, `gesture/enable=0`, IMS `Registered: true`, `VoiceCapable: true`, `SmsCapable: true`).
+  - **Note on reboot:** `ofono` came up before `slot1` once (`Power request failed`, only `/ril_1` visible); `systemctl restart ofono` restored `/ril_0` + IMS immediately.
+  - **PERMANENT FIX — Direct QMI `WDS` over QRTR (`scripts/wds_up.c`, 2026-12-24 21:42 IST):**
+    - Probed QRTR directly (`scripts/wds_probe.c`): `WDS` (`0x01`, `node=0 port=100`), `WDA` (`0x1a`), `DPM` (`0x2f`), `DSD` (`0x2a`) are all live.
+    - Built `wds_up` (`14 KB`, SHA-256 `0ee081bcd61bda45eeea04e12b730332364ffda8c1923ff5e659e241518c16dc`) to bind unused `rmnet_data4` (`mux_id=5`) directly via `QMI_WDS_BIND_MUX_PORT (0x00A2)` → `SET_IP_FAMILY (0x004D, IPv6)` → `START_NETWORK_INTERFACE (0x0020, jionet)` → `GET_CURRENT_SETTINGS (0x002D)`, completely bypassing `qcrilNrd` and `netmgrd`. Clean `SIGTERM` handler calls `STOP_NETWORK (0x0021)`.
+    - Installed & enabled **`/etc/systemd/system/jio-wds-data.service`** + **`/usr/local/sbin/jio-wds-data.sh`** (binds `/run/jio-resolv.conf` to `/etc/resolv.conf`).
+    - **Verified rock-solid (dual-stack IPv6 + IPv4 CLAT!):**
+      - IPv6: `5/5` consecutive `curl -sI -6 https://jolla.com` → **`HTTP/2 200`**, `ping6 2405:200:800::11` → **`0% packet loss`, `42.8 ms` avg**, `MTU=1400`, zero `event=16`/`event=2` drops.
+      - IPv4 (`tayga` CLAT, `64:ff9b::/96`, `ipv6-addr` `${PREFIX}:0:0:0:1`, `map 192.0.0.2 ${PREFIX}:0:0:0:192`, `ip_forward=1`, `ipv6.conf.all.forwarding=1`): `ping -c 2 1.1.1.1` → **`0% packet loss`, `53.7 ms` avg**, `curl -sI -4 https://1.1.1.1` → **`HTTP/2 301`**.
+
+## 13. No-Laptop A/B Slot Switcher (2026-12-24 15:00 IST)
+- **Design:** Directly toggles the standard A/B GPT attribute bits on `/dev/sdd` (`_a`) and `/dev/sdf` (`_b`) (`active` = bit 50, `prio` = bits 48..49 [`3` active / `2` inactive], `tries` = bits 51..53 [`6`], `succ` = bit 54 [`1`]) after verifying **both** primary and backup GPT headers, entry arrays, and CRC32 checksums.
+- **Sailfish OS (`slot _a`) → Android (`slot _b`) — VERIFIED WORKING:**
+  - `scripts/slot_switch.c` cross-compiled (`clang-r498229b` + Sailfish SDK sysroot, `12 KB`, SHA-256 `cda8097f2ec1e539f7ec4aef61b898afdd931495c8cd00fbb98943796585ab9d`) and installed setuid root (`chmod 4755`) at `/usr/local/bin/slot_switch`.
+  - `/usr/local/bin/switch-to-android` runs `slot_switch b` (logs to `/tmp/switch-to-android.log`), then triggers a clean reboot via `com.nokia.dsme.request.req_reboot` (fallback: `org.freedesktop.login1.Manager.Reboot` -> `/usr/bin/systemctl reboot`).
+  - `/usr/share/applications/switch-to-android.desktop` adds a **Boot Android** icon to the Sailfish app grid. Requires `[X-Sailjail]\nSandboxing=Disabled` (without it, Sailjail blocks unprofiled `.desktop` entries and strips setuid).
+  - **Verified:** Tapping **Boot Android** rebooted directly from Sailfish (`_a`) into Infinity X 4.2 (`_b`) with zero laptop needed.
+- **Android (`slot _b`) → Sailfish OS (`slot _a`) — VERIFIED WORKING:**
+  - `scripts/slot_switch_static.c` compiled freestanding (`-nostdlib -static -ffreestanding`, raw aarch64 Linux syscalls, zero libc dependency, `7.2 KB`, SHA-256 `14cde5316c66c6b5bff390dd255b4bc811247867e728287dd961c9ca6d5eb22f`). Auto-detects `/dev/block/sdd`/`sdf` (Android) vs `/dev/sdd`/`sdf` (Sailfish).
+  - Installed at `/data/adb/slot_switch` (`0755`); read-only `status` check verified (`boot_a: active=0 prio=2 tries=6 succ=1`, `boot_b: active=1 prio=3 tries=6 succ=1`).
+  - Standalone script: `/data/adb/switch-to-sailfish.sh`.
+  - Magisk module: `/data/adb/modules/boot_sailfish/` (**Boot Sailfish OS**) with `action.sh` so tapping **Action** in Magisk → Modules switches to `_a` and reboots cleanly into Sailfish OS.
+  - **Verified:** Tapping **Action** on **Boot Sailfish OS** rebooted directly from Infinity X 4.2 (`_b`) back into Sailfish OS (`_a`) with zero laptop needed.
+
+## 15. `lipstick2vnc` Screen Mirroring + Stable Browser/Data Fixes (2026-12-24 22:50 IST)
+- **`lipstick2vnc` (Sailfish `scrcpy` equivalent) over USB (`192.168.2.15:5900`) — VERIFIED WORKING:**
+  - Installed official Jolla `5.1.0.11` RPMs (`libvncserver`, `lipstick2vnc`).
+  - **Blocker 1 — Silent exit `1` with touch unloaded:** Disassembly showed `lipstick2vnc` scans `/dev/input/event*` for `EVIOCGBIT(EV_ABS)` bits `ABS_MT_POSITION_X` (`0x35`) and `ABS_MT_POSITION_Y` (`0x36`). Because `goodix_brl_mmi` was unloaded to stop ghost touches, it cleared `m_initialized` and exited `1`. **Fix:** Cross-compiled a minimal virtual multitouch `/dev/uinput` daemon (`vtouch`, `1080x2400`, `/dev/input/event2`, `chmod 0666`).
+  - **Blocker 2 — `RFB_CLIENT_REFUSE` on `usb0`:** `lipstick2vnc` hardcodes `QNetworkInterface::interfaceFromName("rndis0")`. **Fix:** Backed up `/usr/bin/lipstick2vnc` to `.orig`, patched length `6 -> 4` at offset `0x85ec` and `"rndis0"` -> `"usb0\0\0"` at offset `0xd3c0`.
+  - **Blocker 3 — `Permission to bind lipstick_recorder_manager denied`:** Restored `setgid privileged` (`chmod 2755 /usr/bin/lipstick2vnc`).
+  - Started as `defaultuser` with `WAYLAND_DISPLAY=../../display/wayland-0`, `QT_QPA_PLATFORM=wayland` -> full RFB 3.8 handshake (`01 01` `None`), verified working with `vncviewer 192.168.2.15:5900`.
+- **Intermittent Mobile Data Drop — Fixed:**
+  - `rmnet_data2` (IMS) and `rmnet_data4` (internet) both had IPv6 default routes at `metric 1024`, causing traffic/DNS to hit the IMS tunnel intermittently; SLAAC privacy extensions (`use_tempaddr=2`) also added a temporary address on `rmnet_data4`.
+  - **Fix (live + persisted in `/usr/local/sbin/jio-wds-data.sh`):** `net.ipv6.conf.rmnet_data4.use_tempaddr=0`, `net.ipv6.conf.rmnet_data2.accept_ra_defrtr=0`, `ip -6 route replace default dev rmnet_data4 metric 50`, and `clat` MTU clamped to `1372`. Verified **5/5** HTTPS sites (`jolla.com` 200, `google.com` 301, `example.com` 200, `wikipedia.org` 301, `cloudflare.com` 301) and `1.1.1.1` (`0%` loss, `31 ms`).
+- **Sailfish Browser "offline mode" — Fixed:**
+  - Browser reported `"Browser is currently in offline mode and can't browse the Web."` because ConnMan reports `State = "idle"` when `wds_up` brings up `rmnet_data4` outside ConnMan.
+  - `/usr/share/sailfish-browser/shared/ResourceController.qml:123` explicitly pushed `"offline": !connectionHelper.connected` to Gecko (bypassing `user.js`).
+  - **Fix:** Backed up `ResourceController.qml` to `.orig`, changed line 117 to `readonly property bool connected: true`, and also wrote `user.js` (`network.manage-offline-status=false`, `network.offline-mirrors-connectivity=false`, `browser.offline=false`). Verified working by user.
+
+## 16. Persistent VNC + Cleanups + Moto Actions (`libmotoactions.so`) (2026-12-24 23:12 IST)
+- **Persistent VNC (`dubai-vnc.service`):** Added `/usr/local/sbin/dubai-vnc.sh` + `/etc/systemd/system/dubai-vnc.service` (mirrored in `configs/droid-config-dubai/sparse/`). Starts `vtouch`, chmods its `/dev/input/event*` `0666`, adds idempotent `iptables` `usb0` TCP `5900`, waits for `lipstick`, runs `lipstick2vnc`. Confirmed `enabled` + `active (running)` (`664 KB`) + RFB 3.8 `01 01`.
+- **Cleanups:** Mirrored `jio-wds-data.sh`, `jio-wds-data.service`, `50-jio.conf`, and `ofono.service.d/50-dubai-wait-ril.conf` (`After=droid-hal-init.service`) into `configs/droid-config-dubai/sparse/`; cleaned `/tmp/` on phone.
+- **Moto Actions (`scripts/motoactions.c` -> `/usr/local/lib/libmotoactions.so`, `11 KB`):**
+  - Queried `android.hardware.sensors@2.0::ISensors/default` via `libgbinder` (`55` sensors total). Confirmed Motorola ADSP virtual wakeup sensors (`0.000 mA`, `WAKE_UP | SPECIAL_REPORTING_MODE`):
+    - **`ChopChop Wakeup`** (`handle=65638`, `type=65546`, `com.motorola.sensor.chopchop`)
+    - **`Camera Gesture Wakeup`** (`handle=65578`, `type=65540`, `com.motorola.sensor.camera_activate`)
+  - Loaded inside `sensorfwd` via `sensorfwd.service.d/50-motoactions.conf` (`LD_PRELOAD=/usr/local/lib/libmotoactions.so`, `CapabilityBoundingSet+=CAP_SETUID CAP_SETGID CAP_AUDIT_WRITE`, `ProtectHome=no`). Hooks `HybrisManager::processSample` and arms both handles via `HybrisManager::setActive(handle, true)` (zero conflict with `sensorfwd`, event-driven, zero polling).
+  - **Drop privileges directly** (`fork()` + `setgid(100000)` + `setuid(100000)`) instead of `su` (avoids PAM `Permission denied` inside `sensorfwd`).
+  - **Verified by user:** **Double-chop flashlight works!** **Double-twist camera works!** (Fixed camera launch by removing `-A` to match `jolla-camera.desktop`: `invoker --type=silica-qt5 -- /usr/bin/jolla-camera`.)
+  - Confirmed **Flip to silence calls and alarms** is already built into Sailfish OS (**Settings → Gestures**).
+- **Hotspot Tethering Slow / Broken — Fixed:**
+  - `iptables -t nat POSTROUTING` was empty because `jio-wds-data.service` runs outside ConnMan, and there was no `TCPMSS` clamping for `clat` (`MTU 1372`) / `rmnet_data4` (`MTU 1400`).
+  - Applied live & persisted in `jio-wds-data.sh`: `MASQUERADE` on `clat`, `TCPMSS --clamp-mss-to-pmtu` on `iptables` + `ip6tables` `FORWARD`, and explicit `FORWARD` rules between `tether` and `clat`. Verified working by user.

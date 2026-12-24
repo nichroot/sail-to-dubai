@@ -15,15 +15,20 @@ If you're working on `dubai` or a similar Qualcomm `sm7325` / Android 14 hybris 
 ## Quick Status
 | Area | Status | Notes |
 | --- | --- | --- |
-| Boot / `systemd` / UI (`lipstick`) | Working | Persistent on `userdata` (`/data/.stowaways/sailfishos`) |
+| Boot / `systemd` / UI (`lipstick`) | Working (Dualboot!) | Slot `_a`: Sailfish auto-boots from `/data/.sailfish/sailfishos.img` (`/dev/loop0`, **`23.5G` / `21.4G` free**) inside Infinity X 4.2's FBE-encrypted `f2fs` `userdata` (zero GPT edits, stock `num_pe=27`). Slot `_b`: Project Infinity X 4.2 (Android 17, rooted w/ Magisk v31.1) |
+| No-Laptop Slot Switcher | **Working (Both ways!)** | Sailfish → Android: 1-tap **Boot Android** icon (`slot_switch` setuid + `Sandboxing=Disabled`). Android → Sailfish: 1-tap **Action** on Magisk module **Boot Sailfish OS** (`slot_switch_static`, `7.2 KB` syscall-only) |
 | USB RNDIS / telnet debug | Working | `192.168.2.15:2323` |
-| Touchscreen (`goodix_ts` / `gt9916S`) | Working | Fixed via `droid-touch-fw.service` (reloads `goodix_brl_mmi` with `firmware_class.path=/vendor/firmware`) |
+| VNC Screen Mirror (`lipstick2vnc`) | **Working (Persistent)** | `192.168.2.15:5900` via `dubai-vnc.service` (`664 KB` idle). Uses virtual multitouch `vtouch` (`/dev/uinput`) so broken physical touch can stay unloaded, patched `rndis0`→`usb0`, `chmod 2755` (`privileged`) |
+| Moto Actions | **Working (Both!)** | `libmotoactions.so` (`11 KB`, `LD_PRELOAD` in `sensorfwd`) uses ADSP wakeup sensors (`0.000 mA`): **double-chop flashlight** & **double-twist camera** both verified working. Flip-to-silence is built into Sailfish **Settings → Gestures** |
+| Touchscreen (`goodix_ts` / `gt9916S`) | Working (currently unloaded) | `droid-touch-fw.service` + Goodix `.bin` symlinked into `/lib/firmware/` so wake-from-poweroff reloads firmware cleanly (temporarily `rmmod`'d to avoid ghost touches while using VNC) |
+| Sleep / Deep Idle | Improved (0% / 12 min) | Disabled `goodix_ts.0/gesture/enable` via `droid-goodix-gesture-off.service` (stopped `goodix_gesture_wakelock` + `GTP-ERR` SPI loop); 12-min unplugged test held `25%` (4 mV drop). Full Linux suspend (`suspend_stats/success=0`, `mce_mux` / `s2idle`) still a follow-up |
+| Live Rootfs Backup | Verified | `sailfishos-dubai-backup-2026-12-24.tar.gz` (907.7 MB, `gzip -t` OK) + stock partition backups in `backups/` |
 | Haptics (`vibrator`) | Working | Fixed permissions via `droid-vibrator-perms.service` |
 | Camera / Flash / Video | Partial | Photos, flash, and video save/playback work; lag/microstuttering remains |
-| Cellular registration (Jio 4G) | Working | `/ril_0` registered on `Jio (JIO 4G)` (`lte`, `405-862`) after `/vendor/rfs` symlinks fix |
-| Mobile Data (Jio IPv4+IPv6) | Working | `jionet` set to `ipv6` + CLAT (`tayga`) fixed via `51-dubai-clat.conf` |
-| Voice Calls (Jio VoLTE/IMS) | Blocked | `IpMultimediaSystem` `Registered: false`; no carrier MBN selected (`rjio_ind.mbn` not loaded) |
-| SMS (Jio) | Blocked | Requires IMS on Jio; `MessageManager` `Bearer=ps-preferred` is `NotImplemented` |
+| Cellular / 5G (Jio) | **Working (True5G NR!)** | Loaded/selected/activated `/vendor/fsg/rjio_ind.mbn` via custom QMI `PDC` `pdc_tool` (`0x26`/`0x23`/`0x27`); **both** Infinity X 4.2 (`NR_SA` n78) **and Sailfish OS 5.1.0.11 (`Technology: "nr"`, `Name: "Jio (Jio True5G)"`)** connect cleanly! |
+| Mobile Data & Browser (Jio IPv4+IPv6) | **Working (Direct QMI `WDS` + CLAT!)** | Bypassed `netmgrd` `event=16`→`event=2` drop with custom QRTR QMI `WDS` daemon (`scripts/wds_up.c`, `14 KB`) on `rmnet_data4` (`mux_id=5`, `metric 50`, `use_tempaddr=0`, `rmnet_data2.accept_ra_defrtr=0`) + `tayga` CLAT (`64:ff9b::/96`, MTU `1372`) via `jio-wds-data.service`. Browser `ResourceController.qml` patched (`connected: true`) to ignore ConnMan `idle` state. **IPv6, IPv4, and Sailfish Browser all verified!** |
+| Voice Calls (Jio VoLTE/IMS) | **Working (in + out!)** | Built `ofono-binder-plugin-ext-qti` (`2f4b25f`) with Motorola **+2** `[qti]` HIDL overrides (`callStateChanged_1_1=25`, `callStateChanged_1_2=26`); **outgoing & incoming Jio calls verified working** |
+| SMS (Jio) | **Working (in + out!)** | Fixed with `ind.onIncomingImsSms = 28` / `ind.onImsSmsStatusReport = 27` / `req.sendImsSms = 47` / `resp.sendImsSms = 41` in `/etc/ofono/binder.d/qti.conf`; **SMS verified working** |
 | Bluetooth / NFC | Deferred | Intentionally deferred until core phone features are done |
 
 ## Repository Layout
