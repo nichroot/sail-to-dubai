@@ -1,6 +1,7 @@
 [Unit]
 Description=Dubai VNC Server (vtouch + lipstick2vnc over usb0)
 After=droid-hal-init.service network.target
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple

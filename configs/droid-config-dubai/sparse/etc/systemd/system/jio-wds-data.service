@@ -1,13 +1,14 @@
 [Unit]
 Description=Jio True5G Direct QMI WDS Data (bypasses netmgrd event=16/2 drop)
-After=network.target droid-hal-init.service
+After=network.target droid-hal-init.service ofono.service
 Wants=network.target
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
 ExecStart=/usr/local/sbin/jio-wds-data.sh
 Restart=on-failure
-RestartSec=5
+RestartSec=15
 
 [Install]
 WantedBy=multi-user.target

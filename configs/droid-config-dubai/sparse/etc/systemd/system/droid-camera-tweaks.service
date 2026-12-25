@@ -1,0 +1,11 @@
+[Unit]
+Description=Dubai Camera Tweaks (enable ZSL mode)
+After=droid-hal-init.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/setprop camera.disable_zsl_mode 0
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

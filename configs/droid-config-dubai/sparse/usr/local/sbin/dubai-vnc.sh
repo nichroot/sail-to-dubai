@@ -8,6 +8,7 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 # 1. Start virtual multitouch device (required by lipstick2vnc when physical touch is unloaded)
+pkill lipstick2vnc 2>/dev/null || true
 pkill vtouch 2>/dev/null || true
 /usr/local/bin/vtouch >/run/vtouch.log 2>&1 &
 VTOUCH_PID=$!
@@ -32,4 +33,4 @@ for i in $(seq 1 60); do
 done
 
 # 4. Run lipstick2vnc as defaultuser (stays idle until a VNC client connects)
-su - defaultuser -c 'XDG_RUNTIME_DIR=/run/user/100000 WAYLAND_DISPLAY=../../display/wayland-0 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/100000/dbus/user_bus_socket QT_QPA_PLATFORM=wayland /usr/bin/lipstick2vnc --scale 0.5 --smooth --buffers 2 -k'
+su - defaultuser -c 'XDG_RUNTIME_DIR=/run/user/100000 WAYLAND_DISPLAY=../../display/wayland-0 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/100000/dbus/user_bus_socket QT_QPA_PLATFORM=wayland /usr/bin/lipstick2vnc --scale 0.4 --buffers 2 -k'

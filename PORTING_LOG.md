@@ -255,6 +255,22 @@ Detailed chronological notes for Sailfish OS `5.1.0.11` (`aarch64`) on Motorola 
   - `/usr/share/sailfish-browser/shared/ResourceController.qml:123` explicitly pushed `"offline": !connectionHelper.connected` to Gecko (bypassing `user.js`).
   - **Fix:** Backed up `ResourceController.qml` to `.orig`, changed line 117 to `readonly property bool connected: true`, and also wrote `user.js` (`network.manage-offline-status=false`, `network.offline-mirrors-connectivity=false`, `browser.offline=false`). Verified working by user.
 
+## 17. Storage Expansion (`64G`), Boot Races, Camera ZSL & BT/NFC/GPS Audit (2026-12-25)
+- **Sailfish Storage Expanded (`24G → 64G`):** Resized `/data/.sailfish/sailfishos.img` offline from Android (`slot _b`) with `fallocate -l 64G` → `e2fsck -fy` → `resize2fs` → `e2fsck -fn` (clean). Sailfish now sees **`62.9G` total, `60.6G` free (`3%`)**; shared `/data` (`sde27`) has `158G` free.
+- **Android (`slot _b`) Idle Battery Drain Check:** `18h 41m` (`3.3%` uptime), `465 mAh` total discharge — **`250 mAh` (54%)** was cellular scanning out-of-service (`oos 95.4%`, no SIM), plus a one-time `19m 55s` `BootCompletedIndexingJobService` wakelock.
+- **Post-Reboot Verification & Boot Races Fixed:**
+  - `ofono.service` came up cleanly with both `/ril_0` and `/ril_1` (`50-dubai-wait-ril.conf` worked).
+  - `dubai-vnc.service` hit `Address already in use` because Sailfish's static user unit `vnc.socket` grabbed port `5900` first. Fixed via `systemctl --user mask --now vnc.socket vnc.service` + `pkill lipstick2vnc` + `StartLimitIntervalSec=0`. Also tuned to `--scale 0.4` (`432×960`, no `--smooth`). Verified `RFB 003.008` → `01 01`.
+  - `jio-wds-data.service` added `After=ofono.service`, `StartLimitIntervalSec=0`, and `RestartSec=15` so it doesn't hit start-limit before modem registration.
+- **Camera Lag Fixed (`droid-camera-tweaks.service`):**
+  - `logdw_listen` showed `camera.disable_zsl_mode=1` (forcing `slowJpegMode=1`), `AcquirePerfLock() failed`, and a one-time `camera.provider@2.4-service_64` `SIGABRT` when `dconf` started on camera `1`.
+  - Reset default camera to rear `0`, persisted `setprop camera.disable_zsl_mode 0` via `droid-camera-tweaks.service` (`enabled` + `active`). Verified improved by user.
+- **Bluetooth / NFC / GPS Audit:**
+  - **Bluetooth:** `vendor.bluetooth-1-0-qti` is disabled in `disabled_services.rc` and `bluebinder.service` is masked. Missing 4 HIDL interface libs in minimal hybris-21.0 system image: `android.hardware.bluetooth@1.0.so`, `com.dsi.ant@1.0.so`, `vendor.qti.hardware.btconfigstore@1.0.so`, `vendor.qti.hardware.btconfigstore@2.0.so`. All vendor `*-impl.so` blobs are already present.
+  - **NFC:** `dubai` has ST21NFC hardware (`ro.vendor.hw.nfc=st`, `st21nfc.ko`, `STFlashTool`, `nfcd` running), missing `android.hardware.nfc@1.2-service.st` + `android.hardware.nfc@1.2.so`.
+  - **GPS:** All `android.hardware.gnss@1.0`–`2.1` libs and `geoclue-provider-hybris-binder` are already installed; `gnss_service` is currently disabled in `disabled_services.rc`.
+  - Full Soong bootstrap on the 11 GB RAM laptop OOM'd at shard `1024/1025`; next step is extracting the 5–6 missing Android 14 files from stock firmware or building on `>16 GB` RAM+swap.
+
 ## 16. Persistent VNC + Cleanups + Moto Actions (`libmotoactions.so`) (2026-12-24 23:12 IST)
 - **Persistent VNC (`dubai-vnc.service`):** Added `/usr/local/sbin/dubai-vnc.sh` + `/etc/systemd/system/dubai-vnc.service` (mirrored in `configs/droid-config-dubai/sparse/`). Starts `vtouch`, chmods its `/dev/input/event*` `0666`, adds idempotent `iptables` `usb0` TCP `5900`, waits for `lipstick`, runs `lipstick2vnc`. Confirmed `enabled` + `active (running)` (`664 KB`) + RFB 3.8 `01 01`.
 - **Cleanups:** Mirrored `jio-wds-data.sh`, `jio-wds-data.service`, `50-jio.conf`, and `ofono.service.d/50-dubai-wait-ril.conf` (`After=droid-hal-init.service`) into `configs/droid-config-dubai/sparse/`; cleaned `/tmp/` on phone.
