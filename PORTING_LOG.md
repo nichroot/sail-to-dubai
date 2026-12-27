@@ -311,3 +311,15 @@ Detailed chronological notes for Sailfish OS `5.1.0.11` (`aarch64`) on Motorola 
 - **Hotspot Tethering Slow / Broken — Fixed:**
   - `iptables -t nat POSTROUTING` was empty because `jio-wds-data.service` runs outside ConnMan, and there was no `TCPMSS` clamping for `clat` (`MTU 1372`) / `rmnet_data4` (`MTU 1400`).
   - Applied live & persisted in `jio-wds-data.sh`: `MASQUERADE` on `clat`, `TCPMSS --clamp-mss-to-pmtu` on `iptables` + `ip6tables` `FORWARD`, and explicit `FORWARD` rules between `tether` and `clat`. Verified working by user.
+
+### Bluetooth Working & Reboot-Verified (2026-12-27)
+- **Missing Android 14 HIDL libs:** `vendor.bluetooth-1-0-qti` failed to link `android.hardware.bluetooth@1.0.so` (and also needed `com.dsi.ant@1.0.so`, `vendor.qti.hardware.btconfigstore@1.0.so`, `vendor.qti.hardware.btconfigstore@2.0.so`).
+  - Extracting from the Android 17 `vendor.img` hit `cannot locate symbol "_ZNSt3__122__libcpp_verbose_abortEPKcz"` against Sailfish's Android 14 `libc++.so`.
+  - **Fix:** Built all 4 native Android 14 `android_vendor_arm64_armv8-a_shared` `.so` files directly from the existing `out/combined-lineage_dubai.ninja` (`prebuilts/build-tools/linux-x86/bin/ninja -j4` — only 26 steps, 21s, zero Soong regeneration!) and uploaded them to `/vendor/lib64/` with verified `sha256sum`.
+- **Missing `/dev/vhci` (`# CONFIG_BT_HCIVHCI is not set`):** `bluebinder` connected to `IBluetoothHci/default` but failed to open `/dev/vhci`.
+  - **Fix:** Compiled `drivers/bluetooth/hci_vhci.c` out-of-tree against `out/target/product/dubai/obj/KERNEL_OBJ` (`5.4.302-moto-g4e6e8fdd44cc-dirty`).
+  - **Root-cause catch on first load (`dmesg-ramoops-0`):** Using `CROSS_COMPILE=aarch64-linux-android-` made clang emit `--target=aarch64-linux-android`, reading stack canaries from userspace `TPIDR_EL0` (`0x759c9246a0`) and oopsing in `vhci_read+0x2c`. Rebuilding with `CROSS_COMPILE=aarch64-linux-gnu-` matched the kernel's `--target=aarch64-linux-gnu` / `__stack_chk_guard` (`tpidr_el0` count: `0`).
+  - Installed to `/lib/modules/5.4.302-moto-g4e6e8fdd44cc-dirty/extra/hci_vhci.ko`, ran `depmod -a`, and persisted via `/etc/modules-load.d/hci_vhci.conf`.
+- **RFKill / GPIO 421 ordering:** Running `rfkill unblock bluetooth` before `vendor.bluetooth-1-0-qti` starts claims `bt-reset-gpio(421)` (`-16 EBUSY`). Keeping `bt_power` (`rfkill 0`) soft-blocked until the HAL claims it lets `IBluetoothHci` power up cleanly.
+- **`disabled_services.rc.orig` gotcha:** `droid-hal-init` parses *every* file in `/system/etc/init/` regardless of extension, so commenting out `vendor.bluetooth-1-0-qti` in `disabled_services.rc` was silently overridden by `disabled_services.rc.orig` until the backup was moved to `/root/disabled_services.rc.orig`.
+- **Result (verified across reboot):** `hci_vhci` auto-loads (`28672 1`), `init.svc.vendor.bluetooth-1-0-qti` = `running` (as `bluetooth`), `bluebinder.service` = `active (running)` (`bluebinder_wait.sh` + `bluebinder_post.sh` `0/SUCCESS`), `/org/bluez/hci0` registered with `/var/lib/bluetooth/board-address` populated, and user confirmed Bluetooth toggle ON works in Sailfish Settings.
