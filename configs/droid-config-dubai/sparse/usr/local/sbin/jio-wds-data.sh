@@ -20,6 +20,14 @@ for i in $(seq 1 30); do
     sleep 1
 done
 
+# Wait quietly if no SIM is present in /ril_0 (avoids QMI/restart wakeups without SIM)
+while true; do
+    sim_present=$(dbus-send --system --print-reply --dest=org.ofono /ril_0 \
+        org.ofono.SimManager.GetProperties 2>/dev/null | grep -A 1 '"Present"' | grep -c 'boolean true' || true)
+    [ "${sim_present:-0}" -ge 1 ] && break
+    sleep 120
+done
+
 : > "$STATE"
 /usr/local/bin/wds_up jionet "$MUX" -1 > "$STATE" 2>&1 &
 WDS_PID=$!

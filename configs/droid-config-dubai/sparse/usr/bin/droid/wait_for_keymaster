@@ -1,0 +1,10 @@
+#!/bin/sh
+# Bounded wait (avoid infinite 1Hz binder-list + journald loop when keymaster@4.1 isn't registered)
+for i in $(seq 1 30); do
+    if binder-list -d /dev/hwbinder 2>/dev/null | grep -q 'android.hardware.keymaster@4.1::IKeymasterDevice/default'; then
+        exit 0
+    fi
+    sleep 1
+done
+echo "wait_for_keymaster: timed out after 30s, continuing"
+exit 0

@@ -8,7 +8,7 @@ StartLimitIntervalSec=0
 Type=simple
 ExecStart=/usr/local/sbin/jio-wds-data.sh
 Restart=on-failure
-RestartSec=15
+RestartSec=60
 
 [Install]
 WantedBy=multi-user.target

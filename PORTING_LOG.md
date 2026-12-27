@@ -271,6 +271,32 @@ Detailed chronological notes for Sailfish OS `5.1.0.11` (`aarch64`) on Motorola 
   - **GPS:** All `android.hardware.gnss@1.0`–`2.1` libs and `geoclue-provider-hybris-binder` are already installed; `gnss_service` is currently disabled in `disabled_services.rc`.
   - Full Soong bootstrap on the 11 GB RAM laptop OOM'd at shard `1024/1025`; next step is extracting the 5–6 missing Android 14 files from stock firmware or building on `>16 GB` RAM+swap.
 
+## 18. `wait_for_keymaster` Loop Fix, `nichroot` Branding & Live `set_hz` Tool (2026-12-26)
+- **Battery Drain Audit on Sailfish:**
+  - **`wait_for_keymaster` infinite 1 Hz loop (FIXED):** Spawned `binder-list` + logged `"Waiting for keymaster"` every second for 4h 15m (`15,000+` spawns + `binder: undelivered death notification` spam). Replaced with a bounded 30s timeout (`.orig` backup saved) and killed the runaway PID.
+  - **Damaged touchscreen interrupt spam:** `goodix_brl_mmi` still emits `[GTP-INF][brl_event_handler:1490] Unsupported event status` ~60 times/min even with `gesture/enable=0`.
+  - `libmotoactions.so` confirmed completely quiet (2 log lines since boot).
+- **`nichroot` Branding:** Added native Sailfish snippet `/usr/share/jolla-settings/pages/about/detail-snippets/900-nichroot.qml` (`Ported by: nichroot · sail-to-dubai`), mirrored in `configs/droid-config-dubai/sparse/`.
+- **Display Panel & Live Refresh Rate (`scripts/set_hz.c` → `/usr/local/bin/set_hz`, `10.5 KB`):**
+  - Confirmed genuine OEM CSOT `nt37701` (`1080×2400` AMOLED, `48/60/90/120/144 Hz`) + Goodix `gt9916S` (`62187be9` / `2202250f`).
+  - Built `set_hz` talking directly to `display.qservice` on `/dev/vndbinder` (`SET_ACTIVE_CONFIG=25`, `GET_ACTIVE_CONFIG=26`, `GET_CONFIG_COUNT=27`). Verified live switching `0` (`60 Hz`) → `1` (`144 Hz`) → `0` (`60 Hz`) with zero reboot/flicker.
+  - **Optional TODO (if using a 120/144 Hz panel):** event-driven dynamic refresh-rate daemon (`48 Hz` off / `60 Hz` idle / `120–144 Hz` on touch) + Sailfish OS update checklist (re-apply `lipstick2vnc` & `ResourceController.qml` patches after OTA).
+
+## 19. True Linux Suspend (`dubai-autosuspend.service`) — 3.2× Drain Reduction (2026-12-27)
+- **Root Cause of `~1.6%/hr` Idle Drain:**
+  - Unloading `goodix_brl_mmi` dropped load from `2.52` → `1.16` and stopped `2,072` SPI interrupts per 2 min, yet drain stayed at `1.66%/hr` (`69% → 57%` in `7h 13m`) because `rpmh_stats` showed **`APSS` slept only 2 times in 7+ hours** (`soc_sleep/stats` `aosd`/`cxsd`/`ddr` = `0`).
+  - `/proc/config.gz` confirmed `# CONFIG_PM_AUTOSLEEP is not set` while `CONFIG_SUSPEND=y` and `CONFIG_PM_WAKELOCKS=y` are enabled.
+- **1-Shot RTC-Timed Unplugged Test:** `echo mem > /sys/power/state` succeeded immediately (`suspend_stats/success: 0 → 1`, `aosd=8s`, `cxsd=9s`, `ddr=9s` out of 10s).
+- **Bug Caught on First Overnight Run:** Reading `/sys/power/wakeup_count` blocked indefinitely whenever a wakeup event was active, so `dubai-autosuspend.sh` never suspended overnight (`57% → 40%` in `8h 25m`). Removed `wakeup_count` read (`echo mem > /sys/power/state` returns `EBUSY` safely).
+- **VERIFIED 9h 41m Unplugged Result (`2026-12-27 06:40 → 16:21`):**
+  - Battery: **`40%` → `35%`** (**`5%` in `9h 41m` = `0.52%/hr`**, down **3.2×** from `1.66%/hr`!).
+  - `suspend_stats/success`: **`1 → 448`** (`447` clean cycles).
+  - Deep hardware sleep: `aosd` = `26,416s`, `cxsd` = `27,149s`, **`ddr` = `27,191s` (~7.5h, 78%)**.
+- **Further Tightened (2026-12-27 16:27):**
+  - `dubai-autosuspend.sh`: keeps `10s` wait after screen-off, uses `2s` fast re-suspend when woken cleanly while screen stays `off` (targeting `~95%` deep sleep instead of `78%`).
+  - `jio-wds-data.sh`: waits quietly (`sleep 120`) when `org.ofono.SimManager.Present == false` instead of restarting `wds_up` every `60s`.
+  - Mirrored `usr/bin/droid/wait_for_keymaster` (30s bounded wait) into `configs/droid-config-dubai/sparse/`.
+
 ## 16. Persistent VNC + Cleanups + Moto Actions (`libmotoactions.so`) (2026-12-24 23:12 IST)
 - **Persistent VNC (`dubai-vnc.service`):** Added `/usr/local/sbin/dubai-vnc.sh` + `/etc/systemd/system/dubai-vnc.service` (mirrored in `configs/droid-config-dubai/sparse/`). Starts `vtouch`, chmods its `/dev/input/event*` `0666`, adds idempotent `iptables` `usb0` TCP `5900`, waits for `lipstick`, runs `lipstick2vnc`. Confirmed `enabled` + `active (running)` (`664 KB`) + RFB 3.8 `01 01`.
 - **Cleanups:** Mirrored `jio-wds-data.sh`, `jio-wds-data.service`, `50-jio.conf`, and `ofono.service.d/50-dubai-wait-ril.conf` (`After=droid-hal-init.service`) into `configs/droid-config-dubai/sparse/`; cleaned `/tmp/` on phone.

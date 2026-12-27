@@ -1,0 +1,12 @@
+[Unit]
+Description=Dubai Userspace Autosuspend (replaces missing CONFIG_PM_AUTOSLEEP)
+After=mce.service droid-hal-init.service ofono.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/dubai-autosuspend.sh
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
