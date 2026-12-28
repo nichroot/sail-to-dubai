@@ -47,6 +47,7 @@ while true; do
         fi
         if [ "$OFF_SECS" -ge "$NEED" ]; then
             if display_off && usb_unplugged && no_active_call; then
+                [ -d /sys/class/net/wlan0 ] && /usr/sbin/iw dev wlan0 set power_save on 2>/dev/null || true
                 log "entering suspend"
                 echo mem > /sys/power/state 2>/dev/null
                 rc=$?

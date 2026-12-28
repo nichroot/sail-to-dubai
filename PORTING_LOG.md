@@ -296,6 +296,15 @@ Detailed chronological notes for Sailfish OS `5.1.0.11` (`aarch64`) on Motorola 
   - `dubai-autosuspend.sh`: keeps `10s` wait after screen-off, uses `2s` fast re-suspend when woken cleanly while screen stays `off` (targeting `~95%` deep sleep instead of `78%`).
   - `jio-wds-data.sh`: waits quietly (`sleep 120`) when `org.ofono.SimManager.Present == false` instead of restarting `wds_up` every `60s`.
   - Mirrored `usr/bin/droid/wait_for_keymaster` (30s bounded wait) into `configs/droid-config-dubai/sparse/`.
+- **VERIFIED 21h 30m Unplugged Result w/ Fast-Resuspend + Bluetooth Enabled (`2026-12-27 17:27 → 2026-12-28 14:57`):**
+  - Battery: **`61%` → `52%`** (**`9%` in `21h 30m` = `0.42%/hr`, `~10%/day`**, ~**4× better** than `1.66%/hr` baseline!).
+  - `suspend_stats`: **`success=305`**, `fail=4` (`last_failed_dev: 17a10040.qcom,wcn6750`).
+  - Deep hardware sleep (`22h 02m` uptime): `aosd` = `61,975s` (`17h 13m`), `cxsd` = `63,738s` (`17h 42m`), **`ddr` = `63,838s` (`17h 44m`, ~`80.5%` uptime / ~`82.5%` of unplugged window)**.
+  - `goodix_brl_mmi` unloaded, no SIM inserted, `dubai-autosuspend`/`bluebinder`/`jio-wds-data`/`ofono`/`dubai-vnc` all active.
+- **Wake Investigation & Wi-Fi Power Save Fix (2026-12-28):**
+  - Log analysis across `309` sleep cycles: **`total_sleep=76,558s` vs `total_awake=863s` (`98.9%` suspended, avg `247.8s`, max `599s`, only `4` `rc!=0`)** — userspace loop is already near-optimal.
+  - Top resume IRQs (`dmesg`): `IRQ 236 pm8xxx_rtc_alarm` (`147` — `dsme-server` 60s `iphb` ticks when active + `health@2.1-serv` 10-min checks), `IRQ 252 smp2p` (`25`), `pon_kpdpwr_status` (`2`), `WLAN_CE_2` (`1`).
+  - Biggest easy win: `iw dev wlan0 get power_save` was **`off`** (`70 MB` RX on 2.4 GHz; `last_failed_dev: 17a10040.qcom,wcn6750`), explaining the `~12,720s` inside `s2idle` outside `ddr` sleep (`63,838s / 76,558s = 83.4%`). Enabled `power_save on` (`0%` ping loss) and persisted it before suspend entry in `dubai-autosuspend.sh`.
 
 ## 16. Persistent VNC + Cleanups + Moto Actions (`libmotoactions.so`) (2026-12-24 23:12 IST)
 - **Persistent VNC (`dubai-vnc.service`):** Added `/usr/local/sbin/dubai-vnc.sh` + `/etc/systemd/system/dubai-vnc.service` (mirrored in `configs/droid-config-dubai/sparse/`). Starts `vtouch`, chmods its `/dev/input/event*` `0666`, adds idempotent `iptables` `usb0` TCP `5900`, waits for `lipstick`, runs `lipstick2vnc`. Confirmed `enabled` + `active (running)` (`664 KB`) + RFB 3.8 `01 01`.
@@ -323,3 +332,12 @@ Detailed chronological notes for Sailfish OS `5.1.0.11` (`aarch64`) on Motorola 
 - **RFKill / GPIO 421 ordering:** Running `rfkill unblock bluetooth` before `vendor.bluetooth-1-0-qti` starts claims `bt-reset-gpio(421)` (`-16 EBUSY`). Keeping `bt_power` (`rfkill 0`) soft-blocked until the HAL claims it lets `IBluetoothHci` power up cleanly.
 - **`disabled_services.rc.orig` gotcha:** `droid-hal-init` parses *every* file in `/system/etc/init/` regardless of extension, so commenting out `vendor.bluetooth-1-0-qti` in `disabled_services.rc` was silently overridden by `disabled_services.rc.orig` until the backup was moved to `/root/disabled_services.rc.orig`.
 - **Result (verified across reboot):** `hci_vhci` auto-loads (`28672 1`), `init.svc.vendor.bluetooth-1-0-qti` = `running` (as `bluetooth`), `bluebinder.service` = `active (running)` (`bluebinder_wait.sh` + `bluebinder_post.sh` `0/SUCCESS`), `/org/bluez/hci0` registered with `/var/lib/bluetooth/board-address` populated, and user confirmed Bluetooth toggle ON works in Sailfish Settings.
+
+### NFC Working Live (`ST21NFC`, 2026-12-28)
+- **Kernel driver & configs already present:** `st21nfc.ko` was already in `/lib/modules/5.4.302-moto-g4e6e8fdd44cc-dirty/`, along with `/vendor/firmware/st21nfc_fw*.bin`, `/vendor/etc/libnfc-hal-st.conf`, `/vendor/etc/st21nfc_conf_*.txt`, `/vendor/bin/STFlashTool`, `android.hardware.nfc@1.2::INfc/default` in `manifest.xml`, and `nfcd-binder-plugin-1.2.0`.
+- **Probed driver cleanly:** `modprobe st21nfc` succeeded immediately (`reset_gpio[374]`, `irq_gpio[377]`, `polarity_mode[1]`), creating `/dev/st21nfc` (`nfc:nfc 0660`). Persisted via `/etc/modules-load.d/st21nfc.conf`.
+- **Built 5 native Android 14 vendor targets in 29s via `combined-lineage_dubai.ninja` (`[44/44]`):**
+  - `android.hardware.nfc@1.0.so`, `android.hardware.nfc@1.1.so`, `android.hardware.nfc@1.2.so`
+  - `nfc_nci.st21nfc.default.so`
+  - `android.hardware.nfc@1.2-service.st` (+ installed `android.hardware.nfc@1.2-service.st.rc` to `/vendor/etc/init/`)
+- **Result (live-verified):** `nfcd` immediately bound `android.hardware.nfc@1.0::INfc/default (hidl) => "nfc0"`. Turning the screen ON powered the ST21NFC controller cleanly (`ST21NFC_SET_POLARITY_HIGH` + `Double Pulse Request`, `GetAll2`: `enabled=true`, `powered=true`, `supported_modes=15`, `mode=2`, `/vendor/firmware/st21nfc_fw.bin` & `/dev/st21nfc` open) and turning the screen OFF powered it right back down (zero idle drain). Reboot autostart check pending.
