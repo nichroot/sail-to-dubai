@@ -1,0 +1,7 @@
+#!/bin/sh
+export QT_QPA_PLATFORM=wayland
+export QT_SCALE_FACTOR="${QT_SCALE_FACTOR:-2.1}"
+export QT_QUICK_CONTROLS_STYLE="${QT_QUICK_CONTROLS_STYLE:-Material}"
+export QT_QUICK_CONTROLS_MATERIAL_THEME="${QT_QUICK_CONTROLS_MATERIAL_THEME:-Dark}"
+export QTWEBENGINE_CHROMIUM_FLAGS="${QTWEBENGINE_CHROMIUM_FLAGS:---no-sandbox --ignore-gpu-blocklist --enable-webgl --use-gl=egl}"
+exec "$@"
