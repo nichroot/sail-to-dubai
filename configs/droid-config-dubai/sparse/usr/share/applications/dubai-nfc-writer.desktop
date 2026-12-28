@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=NFC Writer
+Comment=Write Text, URL, or erase Type 2 NFC tags
+Icon=icon-m-nfc
+Exec=/usr/lib64/qt5/bin/qmlscene /usr/share/dubai-nfc-writer/main.qml
+Terminal=false
+
+[X-Sailjail]
+Sandboxing=Disabled
