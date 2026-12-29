@@ -305,6 +305,11 @@ Detailed chronological notes for Sailfish OS `5.1.0.11` (`aarch64`) on Motorola 
   - Log analysis across `309` sleep cycles: **`total_sleep=76,558s` vs `total_awake=863s` (`98.9%` suspended, avg `247.8s`, max `599s`, only `4` `rc!=0`)** — userspace loop is already near-optimal.
   - Top resume IRQs (`dmesg`): `IRQ 236 pm8xxx_rtc_alarm` (`147` — `dsme-server` 60s `iphb` ticks when active + `health@2.1-serv` 10-min checks), `IRQ 252 smp2p` (`25`), `pon_kpdpwr_status` (`2`), `WLAN_CE_2` (`1`).
   - Biggest easy win: `iw dev wlan0 get power_save` was **`off`** (`70 MB` RX on 2.4 GHz; `last_failed_dev: 17a10040.qcom,wcn6750`), explaining the `~12,720s` inside `s2idle` outside `ddr` sleep (`63,838s / 76,558s = 83.4%`). Enabled `power_save on` (`0%` ping loss) and persisted it before suspend entry in `dubai-autosuspend.sh`.
+- **VERIFIED 24h 49m Radios-Off Result (`2026-12-29 00:25 → 2026-12-30 01:14`):**
+  - Battery: **`80%` → `71%`** (**`9%` in `24h 49m` = `0.36%/hr`, `~8.7%/day`, `~14.6 mA` avg on `4,047 mAh`** — **4.6× better** than `1.66%/hr` baseline!), `4.082 V`, `30.0°C`.
+  - `480` clean `s2idle` suspend/exit cycles in window (`1,046` success / `26` transient `alarmtimer.0.auto -16` retries since boot).
+  - `soc_sleep/stats` (`33h 45m` total uptime): `aosd` = `89,561s`, `cxsd` = `92,071s`, **`ddr` = `92,224s` (`25h 37m`)** — virtually the entire idle window spent in hardware `ddr` deep sleep.
+  - Top resume IRQs: `pm8xxx_rtc_alarm` (`164`), `smp2p` (`52`), `pon_kpdpwr_status` (`8`), `pon_resin_status` (`1`), `volume_up` (`1`), `0` Wi-Fi wakes (`bt_power`/`hci0`/`phy0` soft-blocked, `st21nfc` idle `0`, `goodix_brl_mmi` unloaded, no SIM).
 
 ## 16. Persistent VNC + Cleanups + Moto Actions (`libmotoactions.so`) (2026-12-24 23:12 IST)
 - **Persistent VNC (`dubai-vnc.service`):** Added `/usr/local/sbin/dubai-vnc.sh` + `/etc/systemd/system/dubai-vnc.service` (mirrored in `configs/droid-config-dubai/sparse/`). Starts `vtouch`, chmods its `/dev/input/event*` `0666`, adds idempotent `iptables` `usb0` TCP `5900`, waits for `lipstick`, runs `lipstick2vnc`. Confirmed `enabled` + `active (running)` (`664 KB`) + RFB 3.8 `01 01`.
