@@ -4,7 +4,7 @@ After=mce.service droid-hal-init.service ofono.service
 
 [Service]
 Type=simple
-ExecStart=/usr/local/sbin/dubai-autosuspend.sh
+ExecStart=/usr/local/sbin/dubai-autosuspend
 Restart=on-failure
 RestartSec=5
 

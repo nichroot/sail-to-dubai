@@ -49,14 +49,18 @@ service vendor.usb-hal /vendor/bin/hw/android.hardware.usb-service.qti_HYBRIS_DI
 
 service vendor.usbgadget-hal /vendor/bin/hw/android.hardware.usb.gadget-service.qti_HYBRIS_DISABLED
 
-service system_suspend /system/bin/hw/android.system.suspend@1.0-service_HYBRIS_DISABLED
+service usbd /system/bin/usbd_HYBRIS_DISABLED
+
+service vendor.wigig_supplicant /vendor/bin/hw/wpa_supplicant_HYBRIS_DISABLED
+
+service system_suspend /usr/libexec/droid-hybris/system/bin/hw/android.system.suspend-service_HYBRIS_DISABLED
     override
 
-service gnss_service /vendor/bin/hw/android.hardware.gnss@2.1-service-qti_HYBRIS_DISABLED
-    override
+#service gnss_service /vendor/bin/hw/android.hardware.gnss@2.1-service-qti_HYBRIS_DISABLED
+#    override
 
-service vendor.bluetooth-1-0-qti /vendor/bin/hw/android.hardware.bluetooth@1.0-service-qti_HYBRIS_DISABLED
-    override
+#service vendor.bluetooth-1-0-qti /vendor/bin/hw/android.hardware.bluetooth@1.0-service-qti_HYBRIS_DISABLED
+#    override
 
 service loc_launcher /system/vendor/bin/loc_launcher_HYBRIS_DISABLED
     override
@@ -82,4 +86,5 @@ service vendor.servicetracker-1-2 /vendor/bin/hw/vendor.qti.hardware.servicetrac
 service wfdvndservice /vendor/bin/wfdvndservice_HYBRIS_DISABLED
     override
 
-service usbd /system/bin/usbd_HYBRIS_DISABLED
+service health-hal-2-1 /vendor/bin/hw/android.hardware.health@2.1-service_HYBRIS_DISABLED
+    override
