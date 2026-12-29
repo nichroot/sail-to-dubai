@@ -35,7 +35,7 @@ extern char **environ;
 #define LOG_MAX_BYTES 65536
 #define LOG_KEEP_BYTES 16384
 #define SCREEN_OFF_DELAY_MS 10000
-#define FAST_RESUSPEND_MS 250
+#define FAST_RESUSPEND_MS 1500
 #define BUSY_BASE_MS 2000
 #define BUSY_MAX_MS 10000
 
@@ -136,6 +136,25 @@ static bool usb_unplugged(void) {
         }
     }
     return true;
+}
+
+static bool panel_bl_off(void) {
+    char buf[32];
+    if (!read_file_trim("/sys/class/backlight/panel0-backlight/bl_power", buf, sizeof(buf))) {
+        return true;
+    }
+    return strcmp(buf, "4") == 0;
+}
+
+static void enable_deep_mem_sleep(void) {
+    int fd = open("/sys/power/mem_sleep", O_WRONLY);
+    if (fd < 0) return;
+    if (write(fd, "deep", 4) == 4) {
+        log_msg("mem_sleep set to deep");
+    } else {
+        log_msg("WARN: failed to set mem_sleep=deep (errno=%d)", errno);
+    }
+    close(fd);
 }
 
 static void ensure_wlan_powersave(void) {
@@ -286,7 +305,8 @@ int main(void) {
     int64_t suspend_at_ms = 0;
     int consec_busy = 0;
 
-    log_msg("dubai-autosuspend (C event-driven, 250ms fast-resuspend) started, display_off=%d",
+    enable_deep_mem_sleep();
+    log_msg("dubai-autosuspend (C event-driven, deep, 1.5s fast-resuspend) started, display_off=%d",
             display_off ? 1 : 0);
 
     while (!g_stop && dbus_connection_get_is_connected(conn)) {
@@ -330,7 +350,7 @@ int main(void) {
         }
 
         /* Final live check immediately before entering suspend */
-        if (!query_display_off(conn) || !usb_unplugged() || any_active_call(conn)) {
+        if (!query_display_off(conn) || !panel_bl_off() || !usb_unplugged() || any_active_call(conn)) {
             display_off = query_display_off(conn);
             counting = false;
             fast_resuspend = false;
@@ -347,10 +367,10 @@ int main(void) {
         drain_dbus(conn, &display_off, &charger_event, &call_event);
         display_off = query_display_off(conn);
 
-        if (rc == 0 && display_off && usb_unplugged() && !any_active_call(conn)) {
+        if (rc == 0 && display_off && panel_bl_off() && usb_unplugged() && !any_active_call(conn)) {
             fast_resuspend = true;
             consec_busy = 0;
-        } else if (rc != 0 && display_off && usb_unplugged() && !any_active_call(conn)) {
+        } else if (rc != 0 && display_off && panel_bl_off() && usb_unplugged() && !any_active_call(conn)) {
             fast_resuspend = true;
             if (consec_busy < 5) consec_busy++;
         } else {
