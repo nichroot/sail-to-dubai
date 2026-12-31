@@ -15,8 +15,8 @@ If you're working on `dubai` or a similar Qualcomm `sm7325` / Android 14 hybris 
 ## Quick Status
 | Area | Status | Notes |
 | --- | --- | --- |
-| Boot / `systemd` / UI (`lipstick`) | Working (Dualboot!) | Slot `_a`: Sailfish auto-boots from `/data/.sailfish/sailfishos.img` (`/dev/loop0`, **`62.9G` / `60.1G` free**) inside Infinity X 4.2's FBE-encrypted `f2fs` `userdata` (zero GPT edits, stock `num_pe=27`). Slot `_b`: Project Infinity X 4.2 (Android 17, rooted w/ Magisk v31.1 — tested compiled KernelSU-Next `legacy`, reverted cleanly) |
-| No-Laptop Slot Switcher | **Working (Both ways!)** | Sailfish → Android: 1-tap **Boot Android** icon (`slot_switch` setuid + `Sandboxing=Disabled`). Android → Sailfish: 1-tap **Action** on Magisk module **Boot Sailfish OS** (`slot_switch_static`, `7.2 KB` syscall-only) |
+| Boot / `systemd` / UI (`lipstick`) | Working (Dualboot!) | Slot `_a`: Sailfish auto-boots from `/data/.sailfish/sailfishos.img` (`/dev/loop0`, **`62.9G` / `60.1G` free**) inside Infinity X 4.2's FBE-encrypted `f2fs` `userdata` (zero GPT edits, stock `num_pe=27`). Slot `_b`: Project Infinity X 4.2 (Android 17, **clean unrooted stock `boot_b`** — Magisk & KernelSU-Next removed; planning to test APatch next) |
+| No-Laptop Slot Switcher | **Working (Both ways!)** | Sailfish → Android: 1-tap **Boot Android** icon (`slot_switch` setuid + `Sandboxing=Disabled`). Android → Sailfish: `slot_switch_static` (`7.2 KB` syscall-only) + `boot_sailfish` module preserved in `/data/adb/` (ready once rooted with APatch) |
 | USB RNDIS / telnet debug | Working | `192.168.2.15:2323` |
 | VNC Screen Mirror (`lipstick2vnc`) | **Working (Persistent)** | `192.168.2.15:5900` via `dubai-vnc.service` (`664 KB` idle). Uses virtual multitouch `vtouch` (`/dev/uinput`) so broken physical touch can stay unloaded, patched `rndis0`→`usb0`, `chmod 2755` (`privileged`) |
 | Moto Actions | **Working (Both!)** | `libmotoactions.so` (`11 KB`, `LD_PRELOAD` in `sensorfwd`) uses ADSP wakeup sensors (`0.000 mA`): **double-chop flashlight** & **double-twist camera** both verified working. Flip-to-silence is built into Sailfish **Settings → Gestures** |
